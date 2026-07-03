@@ -562,7 +562,7 @@ function afterExternalStateChange(){
 
 /* ===================== persistence ===================== */
 
-const STORAGE_KEY="planpro_floorplan_v1";
+const STORAGE_KEY="planpro_floorplan_v2";
 const autosave = debounce(function(){
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }catch(e){}
 }, 500);
@@ -580,25 +580,115 @@ function loadFromStorage(){
 }
 
 function buildStarterTemplate(){
-  state.meta.roomCounter=1;
-  const t=0.5;
-  state.walls=[
-    {id:uid(),x1:0,y1:0,x2:20,y2:0,thickness:t},
-    {id:uid(),x1:20,y1:0,x2:20,y2:15,thickness:t},
-    {id:uid(),x1:20,y1:15,x2:0,y2:15,thickness:t},
-    {id:uid(),x1:0,y1:15,x2:0,y2:0,thickness:t}
-  ];
-  state.openings=[
-    {id:uid(),wallId:state.walls[2].id,type:"door",t:0.5,width:3,swing:1,flip:1},
-    {id:uid(),wallId:state.walls[0].id,type:"window",t:0.3,width:4,swing:1,flip:1},
-    {id:uid(),wallId:state.walls[0].id,type:"window",t:0.7,width:4,swing:1,flip:1}
-  ];
-  state.furniture=[
-    {id:uid(),type:"sofa",x:5.5,y:2.6,w:6.5,h:2.8,rotation:0,color:FURN_BY_TYPE["sofa"].color,label:"Sofa"},
-    {id:uid(),type:"coffee-table",x:5.5,y:5.6,w:4,h:2,rotation:0,color:FURN_BY_TYPE["coffee-table"].color,label:"Coffee Table"},
-    {id:uid(),type:"bed-queen",x:16,y:5,w:5,h:6.5,rotation:90,color:FURN_BY_TYPE["bed-queen"].color,label:"Queen Bed"}
-  ];
-  state.rooms=[{id:uid(),name:"Living Room",area:0,cx:10,cy:7.5}];
+  // Villa ground floor, laid out in meters and converted to internal feet.
+  const M=3.28084, EXT=0.85, INT=0.5;
+  state.walls=[]; state.openings=[]; state.furniture=[]; state.rooms=[];
+  state.meta.name="Villa — Ground Floor";
+  state.meta.unit="m";
+  state.meta.roomCounter=0;
+
+  function W(x1,y1,x2,y2,th){
+    const w={id:uid(),x1:x1*M,y1:y1*M,x2:x2*M,y2:y2*M,thickness:th};
+    state.walls.push(w); return w;
+  }
+  function D(wall,t,width){ state.openings.push({id:uid(),wallId:wall.id,type:"door",t,width,swing:1,flip:1}); }
+  function Win(wall,t,width){ state.openings.push({id:uid(),wallId:wall.id,type:"window",t,width,swing:1,flip:1}); }
+  function R(name,cx,cy){ state.rooms.push({id:uid(),name,area:0,cx:cx*M,cy:cy*M}); }
+  function F(type,x,y,rotDeg){
+    const c=FURN_BY_TYPE[type];
+    state.furniture.push({id:uid(),type,x:x*M,y:y*M,w:c.w,h:c.h,rotation:rotDeg||0,color:c.color,label:c.label});
+  }
+
+  // exterior shell: 18.75 m x 21 m
+  const eTop=W(0,0,18.75,0,EXT);
+  const eRight=W(18.75,0,18.75,21,EXT);
+  const eBottom=W(18.75,21,0,21,EXT);
+  const eLeft=W(0,21,0,0,EXT);
+
+  // horizontal interior walls
+  const h1=W(0,6.2,15.5,6.2,INT);       // top-row rooms | middle band (open pantry gap 15.5..18.75 for kitchen)
+  const h2a=W(0,8.8,8.3,8.8,INT);       // middle band | lower rooms (left of corridor)
+  const h2b=W(10.3,8.8,18.75,8.8,INT);  // middle band | lower rooms (right of corridor)
+  const h3=W(0,14.4,18.75,14.4,INT);    // lower rooms | reception & family living
+  const h4=W(10.3,12.2,18.75,12.2,INT); // stairs & right bath | bathrooms & laundry row
+  const s1=W(5.1,2.4,6.9,2.4,INT);      // bathroom 1 | WIC 1
+  const s2=W(12.2,2.4,14.0,2.4,INT);    // bathroom 2 | WIC 2
+
+  // vertical interior walls
+  const v1=W(5.1,0,5.1,6.2,INT);        // MB1 | bath/WIC strip 1
+  const v2=W(6.9,0,6.9,6.2,INT);        // strip 1 | MB2
+  const v3=W(12.2,0,12.2,6.2,INT);      // MB2 | bath/WIC strip 2
+  const v4=W(14.0,0,14.0,6.2,INT);      // strip 2 | kitchen
+  const v5=W(5.1,6.2,5.1,8.8,INT);      // WIC (mid-left) | hall
+  const v7=W(10.3,6.2,10.3,8.8,INT);    // corridor | storage 1
+  const v8=W(12.7,6.2,12.7,8.8,INT);    // storage 1 | storage 2
+  const v9=W(15.5,6.2,15.5,14.4,INT);   // storage/stairs block | pantry & right bath/laundry
+  const v10=W(1.8,8.8,1.8,14.4,INT);    // WIC (lower-left) | MB3
+  const v11=W(8.3,8.8,8.3,14.4,INT);    // MB3 | corridor
+  const v12=W(10.3,8.8,10.3,14.4,INT);  // corridor | stairs & bathrooms
+  const v13=W(12.9,12.2,12.9,14.4,INT); // bathroom | bathroom (lower row)
+  const v16=W(8.0,14.4,8.0,21,INT);     // reception | family living room
+
+  // doors (widths in ft)
+  D(h1, 4.5/15.5, 3.0);    // MB1 -> hall
+  D(h1, 9.3/15.5, 3.0);    // MB2 -> corridor
+  D(h1, 14.7/15.5, 2.8);   // kitchen -> storage 2
+  D(v1, 1.2/6.2, 2.6);     // bathroom 1 <- MB1
+  D(v1, 4.3/6.2, 2.6);     // WIC 1 <- MB1
+  D(v3, 1.2/6.2, 2.6);     // bathroom 2 <- MB2
+  D(v3, 4.3/6.2, 2.6);     // WIC 2 <- MB2
+  D(v5, 0.5, 2.6);         // WIC (mid-left) <- hall
+  D(v7, 0.5, 2.8);         // storage 1 <- corridor
+  D(v8, 0.5, 2.6);         // storage 2 <- storage 1
+  D(v11, 1.0/5.6, 3.0);    // MB3 <- corridor
+  D(v10, 0.5, 2.6);        // WIC (lower-left) <- MB3
+  D(v12, 1.0/5.6, 3.0);    // stairs <- corridor
+  D(v12, 4.5/5.6, 2.6);    // bathroom (lower row) <- corridor
+  D(h4, 3.9/8.45, 2.6);    // bathroom (lower row, right) <- stairs
+  D(v9, 4.3/8.2, 2.6);     // right bathroom <- stairs
+  D(h4, 6.8/8.45, 2.6);    // laundry <- right bathroom
+  D(h3, 9.3/18.75, 3.2);   // corridor -> family living room
+  D(v16, 3.1/6.6, 3.2);    // reception <-> family living room
+  D(eBottom, (18.75-13.2)/18.75, 5.2); // main entrance (double)
+  D(eBottom, (18.75-4.0)/18.75, 3.2);  // reception entrance
+
+  // windows (widths in ft)
+  Win(eTop, 2.5/18.75, 4);   // MB1
+  Win(eTop, 9.5/18.75, 4);   // MB2
+  Win(eTop, 16.4/18.75, 4);  // kitchen
+  Win(eRight, 3.0/21, 4);    // kitchen
+  Win(eRight, 10.5/21, 2.3); // right bathroom
+  Win(eRight, 17.7/21, 4);   // family living
+  Win(eBottom, (18.75-15.5)/18.75, 4); // family living
+  Win(eBottom, (18.75-2.0)/18.75, 4);  // reception
+  Win(eLeft, (21-17.7)/21, 4);   // reception
+  Win(eLeft, (21-11.6)/21, 2.3); // WIC (lower-left)
+  Win(eLeft, (21-7.5)/21, 2.3);  // WIC (mid-left)
+  Win(eLeft, (21-3.1)/21, 4);    // MB1
+
+  // room names anchored near each area's centroid (auto-matched by room detection)
+  R("Master Bedroom",2.5,3.1);  R("Bathroom",6.0,1.2);  R("WIC",6.0,4.3);
+  R("Master Bedroom",9.5,3.1);  R("Bathroom",13.1,1.2); R("WIC",13.1,4.3);
+  R("Kitchen",16.6,4.1);
+  R("WIC",2.5,7.5);             R("Hall / Corridor",8.4,9.4);
+  R("Storage",11.5,7.5);        R("Storage",14.1,7.5);
+  R("Master Bedroom",5.0,11.6); R("WIC",0.9,11.6);
+  R("Stairs",12.9,10.5);        R("Bathroom",17.1,10.5);
+  R("Bathroom",11.6,13.3);      R("Bathroom",14.2,13.3); R("Laundry",17.1,13.3);
+  R("Reception",4.0,17.7);      R("Family Living Room",11.7,17.7);
+
+  // furniture (positions in meters)
+  F("bed-queen",2.5,1.5);   F("nightstand",1.4,0.55);  F("nightstand",3.6,0.55); F("dresser",2.5,5.6,180);
+  F("bed-queen",9.5,1.5);   F("nightstand",8.3,0.55);  F("nightstand",10.7,0.55);
+  F("bed-queen",4.9,10.0);  F("nightstand",3.7,9.2);   F("nightstand",6.1,9.2);  F("dresser",4.9,13.9,180);
+  F("fridge",14.7,0.65);    F("stove",16.2,0.55);      F("kitchen-sink",17.8,0.55); F("island",16.4,3.3);
+  F("toilet",5.55,0.75);    F("bath-sink",6.35,0.5);
+  F("toilet",12.65,0.75);   F("bath-sink",13.45,0.5);
+  F("bathtub",17.1,9.35);   F("toilet",16.1,11.6,180); F("bath-sink",17.9,11.75,180);
+  F("toilet",10.95,13.45,90); F("bath-sink",12.3,13.3,90);
+  F("toilet",13.45,13.45,270); F("shower",14.85,13.5);
+  F("sofa",4.0,15.5);       F("coffee-table",4.0,17.4); F("armchair",1.6,16.6,90); F("armchair",6.4,16.6,270);
+  F("sofa",11.7,15.5);      F("coffee-table",11.7,17.3); F("tv-stand",10.8,20.4,180); F("armchair",14.4,16.6,270);
 }
 
 /* ===================== geometry: walls / openings ===================== */
